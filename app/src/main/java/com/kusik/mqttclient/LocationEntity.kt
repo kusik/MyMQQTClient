@@ -1,4 +1,4 @@
-package com.yourdomain.mqttclient
+package com.kusik.mqttclient
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey

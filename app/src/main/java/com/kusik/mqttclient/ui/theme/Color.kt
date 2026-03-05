@@ -1,4 +1,4 @@
-package com.example.mymqttclient.ui.theme
+package com.kusik.mqttclient.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

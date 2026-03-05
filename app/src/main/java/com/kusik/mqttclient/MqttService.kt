@@ -1,4 +1,4 @@
-package com.example.mymqttclient
+package com.kusik.mqttclient
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -48,9 +49,10 @@ class MqttService : Service() {
     private lateinit var dataStoreManager: DataStoreManager
     private lateinit var database: AppDatabase
     private var currentIntervalMinutes: Int = -1
+    private var lastSavedLocation: Location? = null
 
     companion object {
-        const val ACTION_SEND_DATA_NOW = "com.example.mymqttclient.ACTION_SEND_DATA_NOW"
+        const val ACTION_SEND_DATA_NOW = "com.kusik.mqttclient.ACTION_SEND_DATA_NOW"
 
         private val _connectionStatus = MutableStateFlow(MqttConnectionStatus.DISCONNECTED)
         val connectionStatus: StateFlow<MqttConnectionStatus> = _connectionStatus.asStateFlow()
@@ -151,7 +153,7 @@ class MqttService : Service() {
         try {
             fusedLocationClient.lastLocation.addOnSuccessListener { location ->
                 location?.let {
-                    publishLocation(it.latitude, it.longitude)
+                    handleNewLocation(it)
                 } ?: run {
                     val singleRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000)
                         .setMaxUpdates(1)
@@ -160,7 +162,7 @@ class MqttService : Service() {
                     val singleCallback = object : LocationCallback() {
                         override fun onLocationResult(result: LocationResult) {
                             result.lastLocation?.let {
-                                publishLocation(it.latitude, it.longitude)
+                                handleNewLocation(it)
                             }
                             fusedLocationClient.removeLocationUpdates(this)
                         }
@@ -200,7 +202,7 @@ class MqttService : Service() {
         return NotificationCompat.Builder(this, "mqtt_service_channel")
             .setContentTitle("MQTT Service - $statusText")
             .setContentText("Periodic location updates enabled")
-            .setSmallIcon(R.drawable.ic_mqtt_logo)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()
@@ -283,7 +285,7 @@ class MqttService : Service() {
         val callback = object : LocationCallback() {
             override fun onLocationResult(locationResult: LocationResult) {
                 locationResult.lastLocation?.let { location ->
-                    publishLocation(location.latitude, location.longitude)
+                    handleNewLocation(location)
                 }
             }
         }
@@ -297,6 +299,16 @@ class MqttService : Service() {
             )
         } catch (e: SecurityException) {
             Log.e("MqttService", "Location permission missing", e)
+        }
+    }
+
+    private fun handleNewLocation(location: Location) {
+        val lastLoc = lastSavedLocation
+        if (lastLoc == null || location.distanceTo(lastLoc) >= 100f) {
+            lastSavedLocation = location
+            publishLocation(location.latitude, location.longitude)
+        } else {
+            Log.d("MqttService", "Location change less than 100m, skipping publish. Distance: ${location.distanceTo(lastLoc)}m")
         }
     }
 

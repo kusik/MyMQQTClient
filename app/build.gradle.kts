@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.mymqttclient"
+    namespace = "com.kusik.mqttclient"
     compileSdk = 35
 
     defaultConfig {

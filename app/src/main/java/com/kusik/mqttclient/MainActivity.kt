@@ -1,4 +1,4 @@
-package com.yourdomain.mqttclient
+package com.kusik.mqttclient
 
 import android.Manifest
 import android.app.DatePickerDialog
@@ -41,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yourdomain.mqttclient.ui.theme.MyMQTTClientTheme
+import androidx.lifecycle.lifecycleScope
+import com.kusik.mqttclient.ui.theme.MyMQTTClientTheme
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
@@ -55,6 +57,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        
+        val dataStoreManager = DataStoreManager(this)
+        lifecycleScope.launch {
+            dataStoreManager.ensureUniqueId()
+        }
+
         setContent {
             MyMQTTClientTheme {
                 MainApp()
@@ -101,6 +109,7 @@ fun MainApp() {
 fun MqttMapScreen() {
     val context = LocalContext.current
     val database = remember { AppDatabase.getDatabase(context) }
+    val sdf = remember { SimpleDateFormat("MMM dd, HH:mm:ss", Locale.getDefault()) }
     
     var startTime by remember { mutableStateOf(System.currentTimeMillis() - 24 * 60 * 60 * 1000) } // Default last 24h
     var endTime by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -108,15 +117,18 @@ fun MqttMapScreen() {
     val history by database.locationDao().getLocationsInTimerange(startTime, endTime).collectAsState(initial = emptyList())
     val liveHistory by MqttService.locationHistory.collectAsState()
     
-    // Combine SQL history and live history for display
+    // Create MapPoint data class to hold LatLng and Timestamp
+    data class MapPoint(val latLng: LatLng, val timestamp: Long)
+
     val mapPoints = remember(history, liveHistory) {
-        val historyPoints = history.map { LatLng(it.latitude, it.longitude) }
-        (historyPoints + liveHistory).distinct()
+        val historyPoints = history.map { MapPoint(LatLng(it.latitude, it.longitude), it.timestamp) }
+        val livePoints = liveHistory.map { MapPoint(it, System.currentTimeMillis()) }
+        (historyPoints + livePoints).sortedBy { it.timestamp }
     }
 
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(
-            mapPoints.lastOrNull() ?: LatLng(47.4979, 19.0402),
+            mapPoints.lastOrNull()?.latLng ?: LatLng(47.4979, 19.0402),
             if (mapPoints.isEmpty()) 10f else 15f
         )
     }
@@ -142,16 +154,20 @@ fun MqttMapScreen() {
             ) {
                 if (mapPoints.size >= 2) {
                     Polyline(
-                        points = mapPoints,
+                        points = mapPoints.map { it.latLng },
                         color = Color.Blue,
                         width = 10f
                     )
                 }
                 
-                mapPoints.lastOrNull()?.let { lastPos ->
+                mapPoints.forEachIndexed { index, point ->
+                    val isLast = index == mapPoints.size - 1
                     Marker(
-                        state = MarkerState(position = lastPos),
-                        title = "Current Position"
+                        state = MarkerState(position = point.latLng),
+                        title = if (isLast) "Current Position" else "Recorded Point",
+                        snippet = "Time: ${sdf.format(Date(point.timestamp))}",
+                        icon = if (isLast) BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED) 
+                               else BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
                     )
                 }
             }
@@ -413,8 +429,7 @@ fun MqttBrowserScreen() {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+            verticalAlignment = Alignment.CenterVertically) {
             Text("MQTT Browser", style = MaterialTheme.typography.headlineMedium)
             Row {
                 if (connectionStatus == MqttConnectionStatus.CONNECTED) {

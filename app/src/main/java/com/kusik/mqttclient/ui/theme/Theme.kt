@@ -1,4 +1,4 @@
-package com.yourdomain.mqttclient.ui.theme
+package com.kusik.mqttclient.ui.theme
 
 import android.app.Activity
 import android.os.Build
